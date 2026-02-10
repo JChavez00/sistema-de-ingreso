@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin - Biblioteca UNDAC</title>
+    <link rel="shortcut icon" href="{{ url_for('static', filename='logo_2.png') }}" type="image/x-icon">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans flex h-screen overflow-hidden">
+
+    <aside class="w-64 bg-slate-900 text-white flex flex-col shadow-2xl shrink-0 transition-all">
+        
+        <div class="p-6 border-b border-slate-800 flex flex-col items-center text-center">
+            <img src="{{ url_for('static', filename='logo_2.png') }}" alt="Logo Admin" class="w-16 h-16 mb-3 object-contain">
+            <h1 class="text-xl font-bold text-sky-500 tracking-widest">UNDAC</h1>
+            <p class="text-[10px] text-slate-500 uppercase tracking-wider">Panel de Supervisión</p>
+        </div>
+        
+        <nav class="flex-1 overflow-y-auto py-4 px-3 space-y-6">
+            
+            <div>
+                <p class="px-3 text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Control de Acceso</p>
+                <div class="space-y-1">
+                    <a href="/admin" class="flex items-center gap-3 px-3 py-2 bg-sky-600 text-white rounded-lg shadow-lg shadow-sky-900/20 transition-all">
+                        <i class="ph ph-chart-bar text-lg"></i>
+                        <span class="text-sm font-medium">Estadísticas Ingresos</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="border-t border-slate-800 mx-2"></div>
+
+            <div>
+                <p class="px-3 text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Biblioteca & Libros</p>
+                <div class="space-y-1">
+                    
+                    <a href="#" class="flex items-center gap-3 px-3 py-2 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-all group">
+                        <i class="ph ph-books text-lg group-hover:scale-110 transition-transform"></i>
+                        <span class="text-sm font-medium">Estadísticas Préstamos</span>
+                    </a>
+                    
+                    <a href="#" class="flex items-center gap-3 px-3 py-2 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-all group">
+                        <i class="ph ph-clipboard-text text-lg group-hover:scale-110 transition-transform"></i>
+                        <span class="text-sm font-medium">Historial / Morosos</span>
+                    </a>
+
+                    <a href="#" class="flex items-center gap-3 px-3 py-2 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-all group">
+                        <i class="ph ph-archive-box text-lg group-hover:scale-110 transition-transform"></i>
+                        <span class="text-sm font-medium">Inventario de Libros</span>
+                    </a>
+                </div>
+            </div>
+
+        </nav>
+
+        <div class="p-4 border-t border-slate-800 bg-slate-900/50 space-y-2">
+            <button onclick="document.getElementById('modal-upload').classList.remove('hidden')" class="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-sky-600 hover:text-white text-slate-400 py-2 rounded-lg transition-all border border-slate-700 hover:border-sky-500 text-xs font-bold uppercase">
+                <i class="ph ph-student text-lg"></i>
+                <span>Importar Alumnos</span>
+            </button>
+
+            <button class="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-emerald-600 hover:text-white text-slate-400 py-2 rounded-lg transition-all border border-slate-700 hover:border-emerald-500 text-xs font-bold uppercase opacity-50 cursor-not-allowed" title="Próximamente">
+                <i class="ph ph-book text-lg"></i>
+                <span>Importar Libros</span>
+            </button>
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col h-screen overflow-hidden">
+        
+        <header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-8 shrink-0">
+            <div class="flex items-center gap-4">
+                <h2 class="text-lg font-bold text-slate-700">Resumen Diario</h2>
+                <div class="px-3 py-1 bg-sky-100 text-sky-700 rounded-full text-xs font-bold font-mono border border-sky-200">
+                    {{ total_hoy }} visitas hoy
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <a href="/admin/reporte_hoy" class="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-md">
+                    <i class="ph ph-sun text-lg"></i> Hoy
+                </a>
+
+                <button onclick="document.getElementById('modal-fechas').classList.remove('hidden')" class="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-md">
+                    <i class="ph ph-calendar-blank text-lg"></i> Por Fechas
+                </button>
+
+                <a href="/admin/reporte_historial" class="flex items-center gap-2 bg-slate-700 hover:bg-slate-600 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all shadow-md">
+                    <i class="ph ph-clock-counter-clockwise text-lg"></i> Todo
+                </a>
+            </div>
+        </header>
+
+        <div class="flex-1 overflow-y-auto p-6 space-y-6">
+            
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex justify-between items-center">
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase">Total Hoy</p>
+                        <h3 class="text-3xl font-bold text-slate-800 mt-1">{{ total_hoy }}</h3>
+                    </div>
+                    <div class="p-3 bg-blue-50 text-blue-600 rounded-lg"><i class="ph ph-users-three text-2xl"></i></div>
+                </div>
+                {% for i in range(1, 4) %}
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex justify-between items-center">
+                    <div>
+                        <p class="text-xs font-bold text-slate-400 uppercase">Piso {{ i }}</p>
+                        <h3 class="text-2xl font-bold text-slate-700 mt-1">{{ pisos.get(i, 0) }}</h3>
+                    </div>
+                    <div class="w-10 h-10 flex items-center justify-center bg-slate-50 text-slate-400 rounded-lg font-mono text-sm font-bold">P{{ i }}</div>
+                </div>
+                {% endfor %}
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold text-slate-700 mb-4 text-sm flex items-center gap-2">
+                        <i class="ph ph-clock text-sky-500"></i> Afluencia por Hora
+                    </h3>
+                    <div class="relative h-64 w-full">
+                        <canvas id="chartHoras"></canvas>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+                    <h3 class="font-bold text-slate-700 mb-4 text-sm flex items-center gap-2">
+                        <i class="ph ph-student text-emerald-500"></i> Escuelas más Activas
+                    </h3>
+                    <div class="relative h-64 w-full">
+                        <canvas id="chartEscuelas"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <div class="px-6 py-4 border-b border-slate-100">
+                    <h3 class="font-bold text-slate-700 text-sm">Últimos Ingresos</h3>
+                </div>
+                <table class="w-full text-left text-sm">
+                    <thead class="bg-slate-50 text-slate-500 uppercase text-xs">
+                        <tr>
+                            <th class="px-6 py-3">Hora</th>
+                            <th class="px-6 py-3">Alumno</th>
+                            <th class="px-6 py-3">Escuela</th>
+                            <th class="px-6 py-3 text-center">Piso</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        {% for reg in ultimos %}
+                        <tr class="hover:bg-slate-50">
+                            <td class="px-6 py-3 font-mono text-slate-500">{{ reg[2] }}</td>
+                            <td class="px-6 py-3 font-medium text-slate-800">{{ reg[0] }}</td>
+                            <td class="px-6 py-3 text-slate-500">{{ reg[3] }}</td>
+                            <td class="px-6 py-3 text-center">
+                                <span class="px-2 py-1 bg-slate-100 text-slate-600 rounded text-xs font-bold">{{ reg[1] }}</span>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="4" class="px-6 py-4 text-center text-slate-400">Sin registros hoy.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            
+            <div class="h-6"></div>
+        </div>
+    </main>
+
+    <div id="modal-upload" class="fixed inset-0 bg-black/50 hidden backdrop-blur-sm flex items-center justify-center z-50">
+        <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl p-6">
+            <h3 class="text-xl font-bold text-slate-800 mb-2">Importar Alumnos</h3>
+            <form id="form-excel" class="space-y-4 mt-4">
+                <input type="file" name="archivo_excel" accept=".xlsx" class="block w-full text-sm text-slate-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-sky-50 file:text-sky-700 hover:file:bg-sky-100 cursor-pointer"/>
+                <div id="upload-status" class="hidden p-3 rounded-lg text-sm"></div>
+                <div class="flex justify-end gap-2">
+                    <button type="button" onclick="document.getElementById('modal-upload').classList.add('hidden')" class="px-4 py-2 text-slate-500">Cancelar</button>
+                    <button type="submit" class="px-6 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg">Subir</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // --- TRUCO PARA EVITAR ERRORES ROJOS EN VS CODE ---
+        // Leemos los datos como "texto" y luego los convertimos a JSON real
+        const rawLabelsHoras = '{{ labels_horas | tojson | safe }}';
+        const rawDataHoras = '{{ data_horas | tojson | safe }}';
+        const rawLabelsEscuelas = '{{ labels_escuelas | tojson | safe }}';
+        const rawDataEscuelas = '{{ data_escuelas | tojson | safe }}';
+
+        const datosHoras = {
+            labels: JSON.parse(rawLabelsHoras),
+            data: JSON.parse(rawDataHoras)
+        };
+        
+        const datosEscuelas = {
+            labels: JSON.parse(rawLabelsEscuelas),
+            data: JSON.parse(rawDataEscuelas)
+        };
+
+        // --- 1. Gráfico de Líneas (Horas) ---
+        new Chart(document.getElementById('chartHoras'), {
+            type: 'line',
+            data: {
+                labels: datosHoras.labels,
+                datasets: [{
+                    label: 'Alumnos',
+                    data: datosHoras.data,
+                    borderColor: '#0ea5e9', // Color Sky-500
+                    backgroundColor: 'rgba(14, 165, 233, 0.1)',
+                    borderWidth: 2,
+                    tension: 0.4, // Curva suave
+                    fill: true,
+                    pointRadius: 4,
+                    pointBackgroundColor: '#ffffff',
+                    pointBorderColor: '#0ea5e9'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { beginAtZero: true, grid: { borderDash: [2, 4] } },
+                    x: { grid: { display: false } }
+                }
+            }
+        });
+
+        // --- 2. Gráfico de Barras (Escuelas) ---
+        new Chart(document.getElementById('chartEscuelas'), {
+            type: 'bar',
+            data: {
+                labels: datosEscuelas.labels,
+                datasets: [{
+                    label: 'Visitas',
+                    data: datosEscuelas.data,
+                    backgroundColor: [
+                        '#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ec4899'
+                    ],
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                indexAxis: 'y', // Barras horizontales
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { beginAtZero: true, grid: { borderDash: [2, 4] } },
+                    y: { grid: { display: false } }
+                }
+            }
+        });
+
+        // --- Lógica del Excel ---
+        document.getElementById('form-excel').addEventListener('submit', function(e) {
+            e.preventDefault();
+            const formData = new FormData(this);
+            const statusDiv = document.getElementById('upload-status');
+            const btn = this.querySelector('button[type="submit"]');
+            
+            // UI de carga
+            statusDiv.classList.remove('hidden', 'bg-red-100', 'text-red-700', 'bg-green-100', 'text-green-700');
+            statusDiv.classList.add('bg-blue-100', 'text-blue-700');
+            statusDiv.innerHTML = '<i class="ph ph-spinner animate-spin"></i> Procesando archivo...';
+            btn.disabled = true;
+            btn.classList.add('opacity-50');
+
+            fetch('/admin/subir_excel', { method: 'POST', body: formData })
+            .then(r => r.json())
+            .then(data => {
+                btn.disabled = false;
+                btn.classList.remove('opacity-50');
+                if (data.status === 'success') {
+                    statusDiv.className = 'p-3 rounded-lg text-sm bg-green-100 text-green-700 font-medium';
+                    statusDiv.innerHTML = `<i class="ph ph-check-circle"></i> ${data.msg}`;
+                    setTimeout(() => location.reload(), 2000);
+                } else {
+                    statusDiv.className = 'p-3 rounded-lg text-sm bg-red-100 text-red-700 font-medium';
+                    statusDiv.innerText = data.msg;
+                }
+            })
+            .catch(error => {
+                console.error(error);
+                btn.disabled = false;
+                statusDiv.innerText = "Error de conexión";
+            });
+        });
+    </script>
+    <div id="modal-fechas" class="fixed inset-0 bg-black/60 hidden backdrop-blur-sm flex items-center justify-center z-50">
+        <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl p-6 transform transition-all scale-100">
+            
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-bold text-slate-800">Seleccionar Rango</h3>
+                <button onclick="document.getElementById('modal-fechas').classList.add('hidden')" class="text-slate-400 hover:text-red-500 transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-500 mb-4">Elige las fechas para generar el reporte de ingresos.</p>
+            
+            <form id="form-fechas" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Fecha Inicio</label>
+                    <input type="date" id="fecha-inicio" required class="w-full border border-slate-300 rounded-lg p-2 text-slate-700 focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+                
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 uppercase mb-1">Fecha Fin</label>
+                    <input type="date" id="fecha-fin" required class="w-full border border-slate-300 rounded-lg p-2 text-slate-700 focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+
+                <div class="pt-2">
+                    <button type="submit" class="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold shadow-lg shadow-blue-600/20 transition-all flex justify-center items-center gap-2">
+                        <i class="ph ph-download-simple text-lg"></i>
+                        Descargar Excel
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('form-fechas').addEventListener('submit', function(e) {
+            e.preventDefault(); // Evita que se recargue la página
+            
+            const inicio = document.getElementById('fecha-inicio').value;
+            const fin = document.getElementById('fecha-fin').value;
+
+            if(inicio && fin) {
+                // Redirige al navegador a la ruta de descarga con las fechas
+                window.location.href = `/admin/reporte_rango?inicio=${inicio}&fin=${fin}`;
+                
+                // Opcional: Cerrar el modal después de 1 segundo
+                setTimeout(() => {
+                    document.getElementById('modal-fechas').classList.add('hidden');
+                }, 1000);
+            }
+        });
+    </script>
+</body>
+</html>
