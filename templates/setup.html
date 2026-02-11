@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Configuración Inicial - UNDAC</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .hidden-step { display: none; }
+        .fade-in { animation: fadeIn 0.3s ease-in; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body class="bg-slate-900 text-white h-screen flex flex-col items-center justify-center font-sans">
+
+    <div id="db-status" class="absolute top-5 right-5 flex items-center gap-2 bg-slate-800 px-4 py-2 rounded-full shadow-lg">
+        <span class="w-3 h-3 rounded-full bg-yellow-500 animate-pulse" id="status-dot"></span>
+        <span class="text-xs font-mono text-slate-400" id="status-text">Conectando BD...</span>
+    </div>
+
+    <div class="w-full max-w-2xl p-8 bg-slate-800 rounded-2xl shadow-2xl border border-slate-700">
+        
+        <h1 class="text-3xl font-bold text-center mb-2 text-sky-500">Configuración de Sistema</h1>
+        <p class="text-center text-slate-400 mb-8">Seleccione el rol de este equipo</p>
+
+        <div id="step-1" class="grid grid-cols-2 gap-6 fade-in">
+            <button onclick="selectMode('servidor')" class="group relative bg-slate-700 hover:bg-indigo-900 border border-slate-600 hover:border-indigo-500 rounded-xl p-6 transition-all duration-300">
+                <div class="text-4xl mb-2">🖥️</div>
+                <h2 class="text-xl font-bold text-white group-hover:text-indigo-300">Servidor / Admin</h2>
+                <p class="text-xs text-slate-400 mt-2">Panel de reportes y gestión. Solo 1 permitido.</p>
+            </button>
+
+            <button onclick="selectMode('terminal')" class="group relative bg-slate-700 hover:bg-emerald-900 border border-slate-600 hover:border-emerald-500 rounded-xl p-6 transition-all duration-300">
+                <div class="text-4xl mb-2">📟</div>
+                <h2 class="text-xl font-bold text-white group-hover:text-emerald-300">Terminal Escaneo</h2>
+                <p class="text-xs text-slate-400 mt-2">Kiosco de ingreso para alumnos.</p>
+            </button>
+        </div>
+
+        <div id="step-2-terminal" class="hidden-step text-center fade-in">
+            <h3 class="text-lg text-emerald-400 mb-6">Configurar Número de Piso</h3>
+            
+            <div class="flex items-center justify-center gap-8 mb-8 select-none">
+                <button onclick="changePiso(-1)" class="w-16 h-16 rounded-full bg-slate-600 hover:bg-slate-500 text-3xl font-bold active:scale-95 transition">-</button>
+                <div class="text-6xl font-bold font-mono text-white w-24" id="piso-display">1</div>
+                <button onclick="changePiso(1)" class="w-16 h-16 rounded-full bg-slate-600 hover:bg-slate-500 text-3xl font-bold active:scale-95 transition">+</button>
+            </div>
+
+            <div class="flex gap-4 justify-center">
+                <button onclick="resetToStep1()" class="px-6 py-3 rounded-lg text-slate-400 hover:text-white">Atrás</button>
+                <button onclick="guardarConfig('terminal')" class="bg-emerald-600 hover:bg-emerald-500 px-8 py-3 rounded-lg font-bold shadow-lg shadow-emerald-900/50">Guardar Terminal</button>
+            </div>
+        </div>
+
+        <div id="msg-box" class="mt-6 text-center text-sm font-bold hidden"></div>
+
+    </div>
+
+    <script>
+        let dbConnected = false;
+        let currentPiso = 1;
+
+        // 1. Validar conexión al iniciar
+        window.onload = async () => {
+            try {
+                const res = await fetch('/api/check_db');
+                const data = await res.json();
+                const dot = document.getElementById('status-dot');
+                const txt = document.getElementById('status-text');
+                
+                if (data.status === 'ok') {
+                    dbConnected = true;
+                    dot.className = "w-3 h-3 rounded-full bg-emerald-500";
+                    txt.innerText = "Conectado a BD";
+                    txt.className = "text-xs font-mono text-emerald-400";
+                } else {
+                    dot.className = "w-3 h-3 rounded-full bg-rose-500";
+                    txt.innerText = "Error BD";
+                    txt.className = "text-xs font-mono text-rose-400";
+                    showMsg("No hay conexión con la base de datos. Verifique .env", "error");
+                }
+            } catch (e) {
+                showMsg("Error de red", "error");
+            }
+        };
+
+        function showMsg(msg, type) {
+            const box = document.getElementById('msg-box');
+            box.innerText = msg;
+            box.style.display = 'block';
+            box.className = `mt-6 text-center text-sm font-bold ${type === 'error' ? 'text-rose-400' : 'text-sky-400'}`;
+        }
+
+        // Lógica UI
+        function selectMode(mode) {
+            if (!dbConnected) return showMsg("Sin conexión a base de datos", "error");
+            
+            if (mode === 'servidor') {
+                if(confirm("¿Confirmar configuración como SERVIDOR PRINCIPAL?")) {
+                    guardarConfig('servidor');
+                }
+            } else {
+                document.getElementById('step-1').classList.add('hidden-step');
+                document.getElementById('step-2-terminal').classList.remove('hidden-step');
+            }
+        }
+
+        function resetToStep1() {
+            document.getElementById('step-2-terminal').classList.add('hidden-step');
+            document.getElementById('step-1').classList.remove('hidden-step');
+            showMsg("", "normal");
+        }
+
+        function changePiso(delta) {
+            let next = currentPiso + delta;
+            if (next >= 1 && next <= 10) {
+                currentPiso = next;
+                document.getElementById('piso-display').innerText = currentPiso;
+            }
+        }
+
+        // API Guardar
+        async function guardarConfig(modo) {
+            showMsg("Guardando configuración...", "normal");
+            
+            try {
+                const res = await fetch('/api/setup/registrar', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ modo: modo, piso: currentPiso })
+                });
+                const data = await res.json();
+
+                if (data.status === 'success') {
+                    window.location.href = data.redirect;
+                } else {
+                    showMsg("⛔ " + data.msg, "error");
+                }
+            } catch (e) {
+                showMsg("Error al guardar", "error");
+            }
+        }
+    </script>
+</body>
+</html>

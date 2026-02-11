@@ -1,17 +1,26 @@
 import os
+import json
+import socket
 import io
-from flask import Flask, render_template, request, jsonify
-import pyodbc
 import pandas as pd
+import pyodbc
+from functools import wraps
+from flask import Flask, render_template, request, jsonify, redirect, url_for, send_file
 from dotenv import load_dotenv
 from datetime import datetime
 
-# 1. CARGAR CONFIGURACIÓN SEGURA
+# 1. CARGA DE ENTORNO
 load_dotenv()
 
 app = Flask(__name__)
+app.secret_key = 'secreto_biblioteca_undac' # Cambia esto por algo seguro en producción
 
-# 2. FUNCIÓN DE CONEXIÓN A SQL SERVER
+CONFIG_FILE = 'config.json'
+
+# ==========================================
+# HELPERS (BASES DE DATOS Y CONFIG)
+# ==========================================
+
 def get_db_connection():
     try:
         conn_str = (
@@ -20,48 +29,94 @@ def get_db_connection():
             f"DATABASE={os.getenv('DB_DATABASE')};"
             f"Trusted_Connection={os.getenv('DB_TRUSTED_CONNECTION')};"
         )
-        return pyodbc.connect(conn_str)
+        return pyodbc.connect(conn_str, timeout=3)
     except Exception as e:
-        print(f"--- ERROR DE CONEXIÓN BD --- : {e}")
+        print(f"--- ERROR BD --- : {e}")
         return None
 
+def load_config():
+    if os.path.exists(CONFIG_FILE):
+        try:
+            with open(CONFIG_FILE, 'r') as f:
+                return json.load(f)
+        except:
+            return None
+    return None
+
+def save_config_json(data):
+    with open(CONFIG_FILE, 'w') as f:
+        json.dump(data, f)
+
 # ==========================================
-# RUTAS DE LOS PISOS (INGRESO)
+# DECORADORES DE SEGURIDAD (ROLES)
+# ==========================================
+
+def require_role(role_needed):
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            cfg = load_config()
+            
+            # 1. Si no hay configuración, forzar Setup
+            if not cfg: 
+                return redirect(url_for('setup'))
+            
+            # 2. Protección de rutas
+            if role_needed == 'admin' and cfg.get('modo') != 'servidor':
+                return "<h1>⛔ Acceso Denegado</h1><p>Esta máquina es una Terminal de Ingreso. No tiene permisos de administrador.</p>", 403
+            
+            if role_needed == 'terminal' and cfg.get('modo') != 'terminal':
+                return redirect(url_for('admin_dashboard'))
+                
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+# ==========================================
+# RUTAS DE NAVEGACIÓN PRINCIPAL
 # ==========================================
 
 @app.route('/')
 def index():
-    return """
-    <div style="text-align: center; font-family: sans-serif; padding-top: 50px;">
-        <h1>Servidor Biblioteca UNDAC Activo</h1>
-        <p>Accesos:</p>
-        <a href="/piso1">Piso 1</a> | <a href="/piso2">Piso 2</a> | <a href="/piso3">Piso 3</a>
-        <br><br>
-        <a href="/admin"><b>PANEL ADMINISTRADOR</b></a>
-    </div>
-    """
+    cfg = load_config()
+    
+    # Si no está configurado, ir a Setup
+    if not cfg:
+        return redirect(url_for('setup'))
+    
+    # Redirección según rol
+    if cfg.get('modo') == 'servidor':
+        return redirect(url_for('admin_dashboard'))
+    elif cfg.get('modo') == 'terminal':
+        return render_template('ingreso.html', piso=cfg.get('piso'))
+    else:
+        return redirect(url_for('setup'))
 
-@app.route('/piso1')
-def piso1(): return render_template('ingreso.html', piso=1)
+@app.route('/setup')
+def setup():
+    # Si ya existe config, bloquear setup (salvo borrado manual)
+    if load_config():
+        return redirect(url_for('index'))
+    return render_template('setup.html')
 
-@app.route('/piso2')
-def piso2(): return render_template('ingreso.html', piso=2)
+# ==========================================
+# API: PROCESAR INGRESO (SOLO TERMINALES)
+# ==========================================
 
-@app.route('/piso3')
-def piso3(): return render_template('ingreso.html', piso=3)
-
-# API: PROCESAR EL ESCANEO (INGRESO)
 @app.route('/procesar_ingreso', methods=['POST'])
+@require_role('terminal')
 def procesar_ingreso():
+    cfg = load_config()
+    piso = cfg['piso'] # El piso se saca del archivo local, no del usuario
+    
     data = request.json
     codigo = data.get('codigo')
-    piso = data.get('piso')
-
+    
     if not codigo: return jsonify({'status': 'error', 'msg': 'Código vacío'})
-
+    
     conn = get_db_connection()
-    if not conn: return jsonify({'status': 'error', 'msg': 'Error BD'})
-
+    if not conn: return jsonify({'status': 'error', 'msg': 'Error de Conexión BD'})
+    
     try:
         cursor = conn.cursor()
         sql = """
@@ -79,36 +134,41 @@ def procesar_ingreso():
 
         if row and row[0] == 'ACCESO CONCEDIDO':
             return jsonify({
-                'status': 'success', 'msg': row[0], 'alumno': row[1], 'escuela': row[2], 'semestre': row[3]
+                'status': 'success', 
+                'msg': row[0], 
+                'alumno': row[1], 
+                'escuela': row[2], 
+                'semestre': row[3]
             })
         else:
-            return jsonify({'status': 'error', 'msg': row[0] if row else 'Error'})
-
+            return jsonify({'status': 'error', 'msg': row[0] if row else 'Error desconocido'})
     except Exception as e:
         return jsonify({'status': 'error', 'msg': str(e)})
 
-
 # ==========================================
-# ZONA ADMINISTRADOR (CON GRÁFICOS)
+# ZONA ADMIN (PANEL + GRÁFICOS + REPORTES)
 # ==========================================
 
 @app.route('/admin')
+@require_role('admin')
 def admin_dashboard():
     conn = get_db_connection()
+    if not conn: return "Error de conexión a Base de Datos"
+    
     cursor = conn.cursor()
 
     # 1. Total Hoy
     cursor.execute("SELECT COUNT(*) FROM RegistroIngresos WHERE CAST(FechaHora AS DATE) = CAST(GETDATE() AS DATE)")
     total_hoy = cursor.fetchone()[0]
 
-    # 2. Por Piso (Diccionario)
+    # 2. Por Piso (Diccionario para que jinja lo lea como pisos.get(1))
     cursor.execute("""
         SELECT Piso, COUNT(*) FROM RegistroIngresos 
         WHERE CAST(FechaHora AS DATE) = CAST(GETDATE() AS DATE) GROUP BY Piso
     """)
     pisos_dict = {row[0]: row[1] for row in cursor.fetchall()}
 
-    # 3. GRÁFICO 1: Por Horas
+    # 3. Gráfico Horas
     cursor.execute("""
         SELECT DATEPART(HOUR, FechaHora) as Hora, COUNT(*) as Cantidad
         FROM RegistroIngresos
@@ -119,7 +179,7 @@ def admin_dashboard():
     chart_horas_labels = [f"{row[0]}:00" for row in datos_horas]
     chart_horas_values = [row[1] for row in datos_horas]
 
-    # 4. GRÁFICO 2: Top Escuelas
+    # 4. Gráfico Escuelas
     cursor.execute("""
         SELECT TOP 5 A.Escuela, COUNT(*) as Cantidad
         FROM RegistroIngresos R JOIN Alumnos A ON R.AlumnoID = A.AlumnoID
@@ -141,12 +201,18 @@ def admin_dashboard():
     conn.close()
 
     return render_template('admin.html', 
-                           total_hoy=total_hoy, pisos=pisos_dict, ultimos=ultimos,
-                           labels_horas=chart_horas_labels, data_horas=chart_horas_values,
-                           labels_escuelas=chart_escuelas_labels, data_escuelas=chart_escuelas_values)
+                           total_hoy=total_hoy, 
+                           pisos=pisos_dict, 
+                           ultimos=ultimos,
+                           labels_horas=chart_horas_labels, 
+                           data_horas=chart_horas_values,
+                           labels_escuelas=chart_escuelas_labels, 
+                           data_escuelas=chart_escuelas_values)
 
-# SUBIDA DE EXCEL
+# --- FUNCIONALIDADES ADMIN (EXCEL Y REPORTES) ---
+
 @app.route('/admin/subir_excel', methods=['POST'])
+@require_role('admin')
 def subir_excel():
     if 'archivo_excel' not in request.files: return jsonify({'status': 'error', 'msg': 'Falta archivo'})
     file = request.files['archivo_excel']
@@ -160,10 +226,10 @@ def subir_excel():
         insertados = 0
         
         for _, row in df.iterrows():
-            dni = row.get('DNI', '')
-            if not dni or len(str(dni).strip()) == 0: continue
+            dni = str(row.get('DNI', '')).strip()
+            if not dni: continue
             
-            # Insertar si no existe
+            # Insertar si no existe (Lógica simplificada)
             cursor.execute("IF NOT EXISTS (SELECT 1 FROM Alumnos WHERE DNI = ?) INSERT INTO Alumnos (NombreCompleto, DNI, CodigoMatricula, CorreoInstitucional, CorreoPersonal, Escuela, Facultad, Semestre) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", 
                            (dni, row.get('APELLIDOS Y NOMBRE'), dni, row.get('CODIGO DE MATRICULA'), row.get('CORREO INSTITUCIONAL'), row.get('CORREO PERSONAL'), row.get('ESCUELA'), row.get('FACULTAD'), row.get('SEMESTRE')))
             if cursor.rowcount > 0: insertados += 1
@@ -173,93 +239,109 @@ def subir_excel():
         return jsonify({'status': 'success', 'msg': f'Se registraron {insertados} alumnos nuevos.'})
     except Exception as e:
         return jsonify({'status': 'error', 'msg': str(e)})
-    
 
-
-# ... (resto de tu código) ...
-
-# --- NUEVA RUTA PARA GENERAR REPORTE EXCEL ---
 @app.route('/admin/reporte_hoy')
+@require_role('admin')
 def descargar_reporte():
     conn = get_db_connection()
-    
-    # Consulta: Trae todos los ingresos DE HOY con detalles
     sql = """
-    SELECT 
-        R.RegistroID as ID,
-        A.NombreCompleto as Alumno,
-        A.DNI,
-        A.Escuela,
-        R.Piso as Piso_Acceso,
-        FORMAT(R.FechaHora, 'HH:mm:ss') as Hora_Ingreso,
-        FORMAT(R.FechaHora, 'dd/MM/yyyy') as Fecha
-    FROM RegistroIngresos R
-    JOIN Alumnos A ON R.AlumnoID = A.AlumnoID
+    SELECT R.RegistroID, A.NombreCompleto, A.DNI, A.Escuela, R.Piso, FORMAT(R.FechaHora, 'HH:mm:ss') as Hora
+    FROM RegistroIngresos R JOIN Alumnos A ON R.AlumnoID = A.AlumnoID
     WHERE CAST(R.FechaHora AS DATE) = CAST(GETDATE() AS DATE)
     ORDER BY R.FechaHora DESC
     """
-    
-    # Usamos Pandas para convertir SQL a Excel en 1 línea
     df = pd.read_sql(sql, conn)
     conn.close()
 
-    # Crear el archivo en memoria (RAM) para no llenar tu disco duro
     output = io.BytesIO()
-    # Requiere instalar: pip install xlsxwriter (Si falla, usa openpyxl que ya tienes)
     writer = pd.ExcelWriter(output, engine='openpyxl') 
-    df.to_excel(writer, index=False, sheet_name='Ingresos_Hoy')
+    df.to_excel(writer, index=False, sheet_name='Hoy')
     writer.close()
     output.seek(0)
 
-    # Enviar al navegador
-    from flask import send_file
-    return send_file(output, 
-                     download_name=f"Reporte_Ingresos_{datetime.now().strftime('%Y-%m-%d')}.xlsx", 
-                     as_attachment=True,
-                     mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    @app.route('/admin/reporte_rango')
-    def reporte_rango():
-        # Recibimos las fechas desde la URL (ej: ?inicio=2026-02-01&fin=2026-02-05)
-        fecha_inicio = request.args.get('inicio')
-        fecha_fin = request.args.get('fin')
+    return send_file(output, download_name=f"Reporte_{datetime.now().strftime('%Y-%m-%d')}.xlsx", as_attachment=True)
 
-        if not fecha_inicio or not fecha_fin:
-            return "Error: Debes seleccionar ambas fechas", 400
+@app.route('/admin/reporte_rango')
+@require_role('admin')
+def reporte_rango():
+    inicio = request.args.get('inicio')
+    fin = request.args.get('fin')
+    
+    if not inicio or not fin: return "Faltan fechas", 400
 
-        conn = get_db_connection()
-        
-        # Consulta SQL filtrando por rango de fechas
-        sql = """
-        SELECT 
-            R.RegistroID as ID,
-            A.NombreCompleto as Alumno,
-            A.DNI,
-            A.Escuela,
-            R.Piso as Piso_Acceso,
-            FORMAT(R.FechaHora, 'HH:mm:ss') as Hora,
-            FORMAT(R.FechaHora, 'dd/MM/yyyy') as Fecha
-        FROM RegistroIngresos R
-        JOIN Alumnos A ON R.AlumnoID = A.AlumnoID
-        WHERE CAST(R.FechaHora AS DATE) >= ? 
-        AND CAST(R.FechaHora AS DATE) <= ?
-        ORDER BY R.FechaHora DESC
-        """
-        
-        # Ejecutamos la consulta enviando las fechas
-        df = pd.read_sql(sql, conn, params=(fecha_inicio, fecha_fin))
+    conn = get_db_connection()
+    sql = """
+    SELECT R.RegistroID, A.NombreCompleto, A.DNI, A.Escuela, R.Piso, R.FechaHora
+    FROM RegistroIngresos R JOIN Alumnos A ON R.AlumnoID = A.AlumnoID
+    WHERE CAST(R.FechaHora AS DATE) >= ? AND CAST(R.FechaHora AS DATE) <= ?
+    ORDER BY R.FechaHora DESC
+    """
+    df = pd.read_sql(sql, conn, params=(inicio, fin))
+    conn.close()
+
+    output = io.BytesIO()
+    writer = pd.ExcelWriter(output, engine='openpyxl') 
+    df.to_excel(writer, index=False, sheet_name='Rango')
+    writer.close()
+    output.seek(0)
+
+    return send_file(output, download_name=f"Reporte_{inicio}_{fin}.xlsx", as_attachment=True)
+
+# ==========================================
+# API: CONFIGURACIÓN INICIAL (SETUP)
+# ==========================================
+
+@app.route('/api/check_db', methods=['GET'])
+def check_db():
+    conn = get_db_connection()
+    if conn:
         conn.close()
+        return jsonify({'status': 'ok'})
+    return jsonify({'status': 'error'})
 
-        output = io.BytesIO()
-        writer = pd.ExcelWriter(output, engine='openpyxl') 
-        df.to_excel(writer, index=False, sheet_name='Reporte_Rango')
-        writer.close()
-        output.seek(0)
+@app.route('/api/setup/registrar', methods=['POST'])
+def registrar_equipo():
+    data = request.json
+    modo = data.get('modo')
+    piso = data.get('piso', 0)
+    hostname = socket.gethostname()
 
-        from flask import send_file
-        return send_file(output, 
-                        download_name=f"Reporte_{fecha_inicio}_al_{fecha_fin}.xlsx", 
-                        as_attachment=True,
-                        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    conn = get_db_connection()
+    if not conn: return jsonify({'status': 'error', 'msg': 'Sin conexión a BD'})
+    cursor = conn.cursor()
+
+    try:
+        if modo == 'servidor':
+            # Intentar reclamar servidor
+            cursor.execute("UPDATE ConfiguracionSistema SET ServidorRegistrado = 1 WHERE ID = 1 AND ServidorRegistrado = 0")
+            if cursor.rowcount == 0:
+                conn.close()
+                return jsonify({'status': 'error', 'msg': 'YA EXISTE un Servidor registrado. Use modo Terminal.'})
+            
+            conn.commit()
+            save_config_json({'modo': 'servidor'})
+            return jsonify({'status': 'success', 'redirect': '/admin'})
+
+        elif modo == 'terminal':
+            # Registrar terminal con piso único
+            try:
+                # Borrar registro previo de este host si existe
+                cursor.execute("DELETE FROM Terminales WHERE NombrePC = ?", (hostname,))
+                
+                cursor.execute("INSERT INTO Terminales (Piso, NombrePC) VALUES (?, ?)", (piso, hostname))
+                conn.commit()
+                
+                save_config_json({'modo': 'terminal', 'piso': piso})
+                return jsonify({'status': 'success', 'redirect': '/'})
+            except pyodbc.IntegrityError:
+                return jsonify({'status': 'error', 'msg': f'El Piso {piso} ya está ocupado.'})
+
+    except Exception as e:
+        return jsonify({'status': 'error', 'msg': str(e)})
+    finally:
+        if conn: conn.close()
+
+    return jsonify({'status': 'error', 'msg': 'Error desconocido'})
 
 if __name__ == '__main__':
     app.run(debug=True, host='0.0.0.0', port=5000)

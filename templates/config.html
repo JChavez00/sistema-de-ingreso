@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Configuración Terminal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-white flex items-center justify-center h-screen font-sans">
+
+    <div class="bg-slate-800 p-8 rounded-2xl shadow-2xl w-full max-w-md text-center border border-slate-700">
+        
+        <h1 class="text-2xl font-bold mb-2 text-sky-400">Configuración de Terminal</h1>
+        <p class="text-slate-400 text-sm mb-6">Asigne un piso único a este equipo</p>
+
+        <div id="status-box" class="mb-8 p-3 rounded-lg bg-slate-700/50 flex items-center justify-center gap-2">
+            <span class="animate-pulse w-3 h-3 rounded-full bg-yellow-500" id="status-dot"></span>
+            <span class="text-sm font-mono" id="status-text">Comprobando conexión...</span>
+        </div>
+
+        <div class="flex items-center justify-center gap-6 mb-8 select-none">
+            <button onclick="changeVal(-1)" class="w-16 h-16 rounded-full bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-3xl font-bold transition-all shadow-lg text-sky-300">-</button>
+            
+            <div class="w-24 h-24 bg-slate-950 rounded-xl flex items-center justify-center border-2 border-sky-500/30 shadow-[0_0_20px_rgba(14,165,233,0.1)]">
+                <span id="display-piso" class="text-6xl font-bold text-white">1</span>
+            </div>
+
+            <button onclick="changeVal(1)" class="w-16 h-16 rounded-full bg-slate-700 hover:bg-slate-600 active:bg-slate-500 text-3xl font-bold transition-all shadow-lg text-sky-300">+</button>
+        </div>
+
+        <div class="mb-6">
+            <input type="password" id="admin-pass" placeholder="Contraseña Admin" 
+                   class="w-full bg-slate-900 border border-slate-600 rounded px-4 py-3 text-center text-white focus:outline-none focus:border-sky-500 placeholder-slate-600">
+        </div>
+
+        <button onclick="guardar()" id="btn-save" disabled 
+                class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-600 disabled:cursor-not-allowed text-white font-bold py-4 rounded-xl transition-all shadow-lg text-lg">
+            GUARDAR CONFIGURACIÓN
+        </button>
+
+    </div>
+
+    <script>
+        let piso = 1;
+        const min = 1, max = 10;
+        
+        // 1. Validar conexión al cargar
+        window.onload = function() {
+            fetch('/api/test_db')
+            .then(r => r.json())
+            .then(data => {
+                const dot = document.getElementById('status-dot');
+                const txt = document.getElementById('status-text');
+                const btn = document.getElementById('btn-save');
+
+                if(data.status === 'ok') {
+                    dot.className = "w-3 h-3 rounded-full bg-emerald-500";
+                    txt.innerText = "Conectado al Servidor";
+                    txt.className = "text-sm font-mono text-emerald-400";
+                    btn.disabled = false;
+                } else {
+                    dot.className = "w-3 h-3 rounded-full bg-rose-500";
+                    txt.innerText = "Sin Conexión BD";
+                    txt.className = "text-sm font-mono text-rose-400";
+                }
+            })
+            .catch(() => {
+                document.getElementById('status-text').innerText = "Error de Red";
+            });
+        };
+
+        function changeVal(delta) {
+            let nuevo = piso + delta;
+            if (nuevo >= min && nuevo <= max) {
+                piso = nuevo;
+                document.getElementById('display-piso').innerText = piso;
+            }
+        }
+
+        function guardar() {
+            const pass = document.getElementById('admin-pass').value;
+            if(!pass) return alert("Ingrese contraseña de administrador");
+
+            fetch('/api/guardar_configuracion', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ piso: piso, password: pass })
+            })
+            .then(r => r.json())
+            .then(data => {
+                if(data.status === 'success') {
+                    alert("✅ Configuración guardada. Reiniciando...");
+                    window.location.href = "/";
+                } else {
+                    alert("⛔ Error: " + data.msg);
+                }
+            });
+        }
+    </script>
+</body>
+</html>
